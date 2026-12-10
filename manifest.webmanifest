@@ -1,0 +1,25 @@
+{
+ "name": "ToMa",
+ "short_name": "ToMa",
+ "description": "Meu inglês diário, do A1 ao B2",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#070B16",
+ "theme_color": "#0b5d3b",
+ "lang": "pt-BR",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}
