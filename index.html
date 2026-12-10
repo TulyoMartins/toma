@@ -193,6 +193,7 @@ textarea.ta{width:100%;min-height:150px;font-size:17px;border:1.5px solid var(--
 <style>
 .mom{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;align-items:start}
 .mom input[type=time]{width:92px;min-height:44px;font:800 24px "Barlow Condensed",sans-serif;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);padding:4px 6px;text-align:center;-webkit-appearance:none;appearance:none}
+.mom input[type=time]::-webkit-calendar-picker-indicator{display:none}
 .mom .n{font-weight:700}
 .mom .w{display:block;font-size:15px;margin-top:2px}
 .mom .s{display:block;font-size:14px;color:var(--mut);margin-top:2px}
@@ -712,7 +713,7 @@ const SK="meu-ingles-v2";
 let S;
 try{S=JSON.parse(localStorage.getItem(SK)||"null")}catch(e){S=null}
 if(!S||typeof S!=="object")S={};
-const DEF={start:TK(),wk:null,days:{},cards:{},times:{},seen:{},mine:[],best:0,rate:0.85,draft:{}};
+const DEF={start:TK(),wk:null,days:{},cards:{},times:{},seen:{},mine:[],best:0,rate:0.85,draft:{},mode:"normal",iStart:null};
 for(const k in DEF)if(S[k]===undefined)S[k]=DEF[k];
 const save=()=>{try{localStorage.setItem(SK,JSON.stringify(S))}catch(e){}};
 const autoWeek=()=>{const n=Math.round((monday(today())-monday(parse(S.start)))/864e5/7);return Math.max(0,Math.min(W.length-1,n))};
@@ -752,10 +753,27 @@ function blocks(wi,d){
    {kind:"write",m:15,t:"Escrita com correção da IA",task:c.write,why:"Escrever devagar ajuda a montar frases sem pressão.",how:["Escreva "+c.write+", em frases curtas e sem tradutor.","Toque em Copiar com pedido de correção.","Cole no Claude ou ChatGPT e leia a versão corrigida.","Coloque os chunks novos no sentence mining de amanhã."]},
    {kind:"quiz",m:5,t:"Quiz final do dia",n:8,pool:"day",ch,why:"Fecha o dia confirmando o que ficou.",how:["8 perguntas rápidas.","Nas de áudio, ouça e escolha o significado."]}];
 }
+const iDay=k=>Math.max(0,Math.round((parse(k)-parse(S.iStart||TK()))/864e5));
+const iWeek=()=>Math.floor(iDay(TK())/7);
+function blocksI(rw,d){
+  const A=Math.min(10,2*rw),B=A+1;
+  if(d===6){const bs=blocks(B,6).map(b=>({...b,wi:B}));
+    bs[0]={...bs[0],t:"Flashcards das duas semanas"};
+    bs[1]={...bs[1],pool:"ab",wis:[A,B],n:20,t:"Quiz dos dois temas",why:"20 perguntas com o vocabulário dos dois temas da semana."};
+    bs[2]={...bs[2],dl:[L[A].dA,L[B].dA]};
+    bs[3]={...bs[3],dl:L[A].dB,wi:A,t:"Roleplay sem ajuda: "+L[A].dB.t};
+    bs[6]={...bs[6],how:["Abra Extras → Barril.","Escolha conteúdo dos próximos dois temas da Fase 1.","Adicione links seus em Adicionar ao meu barril."]};
+    return bs}
+  const wi=d<3?A:B,part=d%3,w=W[wi],th=Math.ceil(w.voc.length/3);
+  const ch=w.voc.slice(part*th,(part+1)*th).map((v,j)=>({v,id:"c"+wi+"-"+(part*th+j)}));
+  return blocks(wi,part).map(b=>{const x={...b,wi};if(b.kind==="lesson"){x.ch=ch;x.t="Aula intensiva: "+ch.length+" chunks";x.why="No intensivo, cada tema cabe em 3 dias: mais chunks por dia, com áudio e repetição."}if(b.kind==="quiz"){x.ch=ch;x.n=12}return x});
+}
+function planOf(k){const r=S.days[k],mode=(r&&r.m)||S.mode,d=mode==="i"?iDay(k)%7:dow(parse(k));const w=r&&r.w!=null?r.w:(mode==="i"?Math.floor(iDay(k)/7):wkI());
+  const bs=mode==="i"?blocksI(w,d):blocks(w,d);const wi=mode==="i"?Math.min(10,2*w)+(d<3?0:1):w;return{mode,w,bs,wi}}
 const dayRec=k=>S.days[k]||(S.days[k]={b:{},w:null});
 const recW=k=>{const r=S.days[k];return r&&r.w!=null?r.w:wkI()};
-const pct=k=>{const r=S.days[k];if(!r)return 0;const bs=blocks(recW(k),dow(parse(k)));const t=bs.reduce((a,b)=>a+b.m,0);return bs.reduce((a,b,i)=>a+(r.b[i]?b.m:0),0)/t};
-const mins=k=>{const r=S.days[k];if(!r)return 0;return blocks(recW(k),dow(parse(k))).reduce((a,b,i)=>a+(r.b[i]?b.m:0),0)};
+const pct=k=>{const r=S.days[k];if(!r)return 0;const bs=planOf(k).bs;const t=bs.reduce((a,b)=>a+b.m,0);return bs.reduce((a,b,i)=>a+(r.b[i]?b.m:0),0)/t};
+const mins=k=>{const r=S.days[k];if(!r)return 0;return planOf(k).bs.reduce((a,b,i)=>a+(r.b[i]?b.m:0),0)};
 const complete=k=>pct(k)>=0.999;
 function streak(){let d=today();if(!complete(key(d)))d=addD(d,-1);let n=0;while(complete(key(d))){n++;d=addD(d,-1)}if(n>S.best){S.best=n;save()}return n}
 
@@ -766,6 +784,12 @@ try{pickVoice();speechSynthesis.onvoiceschanged=pickVoice}catch(e){}
 function say(list,rate){try{speechSynthesis.cancel();(Array.isArray(list)?list:[list]).forEach(t=>{const u=new SpeechSynthesisUtterance(t);u.lang="en-US";if(!VO)pickVoice();if(VO)u.voice=VO;u.rate=rate||S.rate;speechSynthesis.speak(u)})}catch(e){toast("O áudio não funciona neste navegador.")}}
 const SPK=`<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9H3zm13.5 3a4.5 4.5 0 00-2.5-4v8a4.5 4.5 0 002.5-4z"/></svg>`;
 const sp=t=>`<button type="button" class="sp" data-say="${esc(t)}" aria-label="Ouvir">${SPK}</button>`;
+let VP=null;const pickPT=()=>{try{VP=speechSynthesis.getVoices().find(v=>/pt[-_]BR/i.test(v.lang))||null}catch(e){}};
+function sayQ(q){try{speechSynthesis.cancel();q.forEach(([x,lg])=>{const u=new SpeechSynthesisUtterance(x);if(lg==="pt"){u.lang="pt-BR";if(!VP)pickPT();if(VP)u.voice=VP;u.rate=1.05}else{u.lang="en-US";if(!VO)pickVoice();if(VO)u.voice=VO;u.rate=S.rate}speechSynthesis.speak(u)})}catch(e){toast("O áudio não funciona neste navegador.")}}
+function audioDay(){const P=planOf(TK());let ch=(P.bs.find(b=>b.kind==="lesson")||{}).ch;if(!ch||!ch.length)ch=W[P.wi].voc.slice(0,20).map(v=>({v}));
+  const q=[];ch.forEach(x=>q.push([x.v[0],"en"],[x.v[1],"pt"],[x.v[0],"en"]));const db=P.bs.find(b=>b.kind==="dialog");if(db)db.dl.forEach(d=>d.ls.forEach(l=>q.push([l[1],"en"])));
+  sayQ(q);toast("Tocando a revisão em áudio. Deixe o app aberto e a tela ligada.")}
+const audCard=()=>`<div class="card"><b>Modo áudio: revisão do dia</b><p class="note" style="font-size:15px;margin:4px 0 10px">Mãos livres para trajeto, academia e louça: cada chunk de hoje em inglês, a tradução e o inglês de novo, depois o diálogo do dia.${S.mode==="i"?" No intensivo, use em todo tempo morto (60 min por dia).":""}</p><div class="tools" style="margin:0"><button type="button" class="tl" data-a="aud">Tocar</button><button type="button" class="tl" data-a="audstop">Parar</button></div></div>`;
 let tt;function toast(m){const t=document.getElementById("toast");t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2200)}
 async function copy(txt){try{await navigator.clipboard.writeText(txt);toast("Copiado! Agora cole na IA.")}catch(e){toast("Não deu para copiar aqui. Selecione o texto e copie.");const a=document.getElementById("cpy");if(a){a.hidden=false;a.value=txt;a.select()}}}
 
@@ -778,6 +802,7 @@ const dueCards=()=>Object.keys(S.cards).filter(id=>S.cards[id].due<=TK()).sort((
 function makeQuiz(b,wi,seed){
   const r=rng(seed);let pool,from;
   if(b.pool==="day"){pool=W[wi].voc;from=b.ch.map(x=>x.v)}
+  else if(b.pool==="ab"){pool=b.wis.flatMap(i=>W[i].voc);from=pool}
   else if(b.pool==="week"){pool=W[wi].voc;from=pool}
   else{pool=W.slice(0,wi+1).flatMap(w=>w.voc);from=pool}
   const pick=shuffle(from,r).slice(0,b.n);const T=["en","pt","au"];
@@ -788,8 +813,8 @@ function makeQuiz(b,wi,seed){
 /* ---------- MODO GUIADO ---------- */
 let G=null;const ST={};
 const $=s=>document.querySelector(s);
-function openDay(k,i){const d=dow(parse(k)),r=dayRec(k);if(r.w==null){r.w=wkI();save()}
-  G={k,bs:blocks(r.w,d),i:i!=null?i:Math.max(0,blocks(r.w,d).findIndex((_,j)=>!r.b[j])),wi:r.w,track:k===TK()};if(G.i<0)G.i=0;startG()}
+function openDay(k,i){const r=dayRec(k);if(r.w==null){r.m=S.mode;r.w=S.mode==="i"?Math.floor(iDay(k)/7):wkI();save()}const P=planOf(k);
+  G={k,bs:P.bs,i:i!=null?i:Math.max(0,P.bs.findIndex((_,j)=>!r.b[j])),wi:P.wi,track:k===TK()};if(G.i<0)G.i=0;startG()}
 function openOne(b,wi){G={bs:[b],i:0,wi,track:false};startG()}
 function startG(){for(const k in ST)delete ST[k];stopT();$("#guide").hidden=false;document.body.style.overflow="hidden";drawG()}
 function closeG(){try{speechSynthesis.cancel()}catch(e){}stopT();G=null;$("#guide").hidden=true;document.body.style.overflow="";render()}
@@ -809,7 +834,7 @@ function drawG(){
 const redrawW=()=>{const b=G.bs[G.i];$("#wa").innerHTML=widget(b)};
 
 function widget(b){
-  const wi=G.wi,l=L[wi],w=W[wi],s=ST[G.i]||(ST[G.i]={});
+  const wi=b.wi!=null?b.wi:G.wi,l=L[wi],w=W[wi],s=ST[G.i]||(ST[G.i]={});
   switch(b.kind){
   case "lesson":{let add=0;b.ch.forEach(x=>add+=addCard(x.id,x.v[0],x.v[1]));if(add)save();
     return `<button type="button" class="big" data-a="sayall" data-list="${esc(JSON.stringify(b.ch.map(x=>x.v[0])))}">Ouvir todos</button><div style="height:12px"></div>
@@ -871,26 +896,26 @@ function widget(b){
 let view="hoje",selW=null,exTab="mortos",fTy="Todos",fDu=0;
 const ringSVG=(p,stroke,track,sw)=>{const r=52,C=2*Math.PI*r;return `<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="${r}" fill="none" stroke="${track}" stroke-width="${sw}"/><circle cx="60" cy="60" r="${r}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C*(1-p)}"/></svg>`};
 function top(){
-  const t=today(),k=TK(),wi=view==="hoje"?recW(k):wkI(),w=W[wi],st=streak();
+  const t=today(),k=TK(),P=planOf(k),wi=(view==="hoje"||S.mode==="i")?P.wi:wkI(),w=W[wi],st=streak();
   let ds=t.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long"});ds=ds[0].toUpperCase()+ds.slice(1);
   const T={hoje:"Hoje",revisar:"Revisar",semanas:"Semanas",extras:"Extras",plano:"Meu plano"}[view];
   let h="";
-  if(view==="hoje"){const r=S.days[k],bs=blocks(wi,dow(t)),nd=bs.filter((_,i)=>r&&r.b[i]).length,p=pct(k),nx=bs.findIndex((_,i)=>!(r&&r.b[i]));
+  if(view==="hoje"){const r=S.days[k],bs=P.bs,nd=bs.filter((_,i)=>r&&r.b[i]).length,p=pct(k),nx=bs.findIndex((_,i)=>!(r&&r.b[i]));
     h=`<div class="hero"><div class="ring">${ringSVG(p,"#ffd23f","rgba(255,255,255,.2)",12)}<div class="c"><div><b>${Math.round(p*100)}%</b><small>do dia</small></div></div></div>
     <div><div class="k">Blocos feitos</div><div class="v"><span>${nd}</span> de ${bs.length}</div><div class="k" style="margin-top:6px">Tempo de estudo</div><div class="v"><span>${mins(k)}</span> / 180 min</div></div></div>
     <button type="button" class="cta" data-a="start">${nx<0?"Dia completo! Rever blocos":nd?"Continuar o dia":"Começar o dia"}<small>${nx<0?"Você fechou os 180 minutos":"Próximo: "+esc(bs[nx].t)+" · "+bs[nx].m+" min"}</small></button>`}
-  $("#top").innerHTML=`<div class="row"><span class="date"><b style="font:900 21px -apple-system,sans-serif;letter-spacing:-.04em;margin-right:8px;color:#8FD3FF">ToMa<span style="display:inline-block;width:3px;height:17px;background:#00E5FF;margin-left:2px;vertical-align:-2px;border-radius:1px"></span></b>${ds}</span><span class="chip"><span>Sequência</span><b>${st}</b><span>${st===1?"dia":"dias"}</span></span></div><h1>${T}</h1><p>Semana ${wi+1} · ${esc(w.t)}</p>${h}`;
+  $("#top").innerHTML=`<div class="row"><span class="date"><b style="font:900 21px -apple-system,sans-serif;letter-spacing:-.04em;margin-right:8px;color:#8FD3FF">ToMa<span style="display:inline-block;width:3px;height:17px;background:#00E5FF;margin-left:2px;vertical-align:-2px;border-radius:1px"></span></b>${ds}</span><span class="chip"><span>Sequência</span><b>${st}</b><span>${st===1?"dia":"dias"}</span></span></div><h1>${T}</h1><p>${P.mode==="i"?"Intensivo · semana "+(iWeek()+1)+" de 16 · ":"Semana "+(wi+1)+" · "}${esc(w.t)}</p>${h}`;
 }
 function vHoje(){
-  const k=TK(),d=dow(today()),wi=recW(k),bs=blocks(wi,d),r=S.days[k],nx=bs.findIndex((_,i)=>!(r&&r.b[i])),m0=monday(today());
+  const k=TK(),d=dow(today()),P=planOf(k),wi=P.wi,bs=P.bs,r=S.days[k],nx=bs.findIndex((_,i)=>!(r&&r.b[i])),m0=monday(today());
   let tot=0;const dots=DAYS.map((_,i)=>{const kk=key(addD(m0,i));tot+=mins(kk);return `<div class="dot${i===d?" today":""}"><i style="--p:${Math.round(pct(kk)*100)}%"></i>${DS[i]}</div>`}).join("");
-  return `<section class="sec"><h2>${DAYS[d]}: seu dia em ${bs.length} blocos</h2><p class="sub">Blocos curtos, alternando app e conteúdo de fora. Toque num bloco para abrir.</p>
+  return `${P.mode==="i"&&iWeek()>=6?`<div class="card" style="border:2px solid var(--acc)"><b>Fase 1 concluída no intensivo!</b><p class="note" style="font-size:15px;margin-top:4px">As semanas 7 a 16 usam a Fase 2 (A2 → B1). Peça ao Claude o conteúdo da Fase 2. Até lá, o app repete os dois últimos temas para revisão.</p></div>`:""}<section class="sec"><h2>${DAYS[d]}: seu dia em ${bs.length} blocos</h2><p class="sub">Blocos curtos, alternando app e conteúdo de fora. Toque num bloco para abrir.</p>
   ${bs.map((b,i)=>{const on=r&&r.b[i],inApp=!["ext"].includes(b.kind);return `<button type="button" class="blk${on?" on":""}${i===nx?" next":""}" data-a="blk" data-v="${i}"><span class="n">${on?"✓":i+1}</span><span><span class="t">${esc(b.t)}</span><span class="k"><span class="pill${inApp?" in":""}">${inApp?"No app":"Fora do app"}</span></span></span><span class="m">${b.m}′</span></button>`}).join("")}</section>
-  <section class="sec"><h2>Esta semana</h2><div class="card"><div class="dots">${dots}</div><div class="rows"><div><span>Tempo de estudo</span><b>${Math.floor(tot/60)} h ${tot%60} min de 21 h</b></div><div><span>Cartões para revisar hoje</span><b>${dueCards().length}</b></div></div></div></section>`;
+  <section class="sec">${audCard()}</section><section class="sec"><h2>Esta semana</h2><div class="card"><div class="dots">${dots}</div><div class="rows"><div><span>Tempo de estudo</span><b>${Math.floor(tot/60)} h ${tot%60} min de 21 h</b></div><div><span>Cartões para revisar hoje</span><b>${dueCards().length}</b></div></div></div></section>`;
 }
 function vRevisar(){
   const wi=wkI(),due=dueCards().length,tot=Object.keys(S.cards).length;
-  return `<section class="sec"><p class="sub">Pratique quando quiser, fora da ordem do dia. Ótimo para tempos mortos.</p><div class="menu">
+  return `<section class="sec"><p class="sub">Pratique quando quiser, fora da ordem do dia. Ótimo para tempos mortos.</p>${audCard()}<div class="menu">
   <button type="button" class="mi" data-a="rv" data-v="cards"><span><b>Flashcards</b><span>${due} para hoje · ${tot} no total</span></span><i>${due}</i></button>
   <button type="button" class="mi" data-a="rv" data-v="quiz"><span><b>Quiz rápido</b><span>10 perguntas das semanas 1 a ${wi+1}</span></span><i>10</i></button>
   <button type="button" class="mi" data-a="rv" data-v="gx"><span><b>Gramática da semana</b><span>${esc(W[wi].g.t)}</span></span><i>8</i></button>
@@ -930,7 +955,7 @@ function vExtras(){
   if(exTab==="mortos"){const wk=W[wkI()],r=S.days[TK()]||{dm:{}},dm=r.dm||{},now=today(),nm=now.getHours()*60+now.getMinutes();
     const list=MOM.map(m=>({...m,h:S.times[m.id]||m.h})).sort((a,b)=>a.h.localeCompare(b.h));
     const ni=list.findIndex(m=>{const[h,mi]=m.h.split(":").map(Number);return h*60+mi>=nm-20});
-    return seg+`<p class="sub">Inglês extra nos momentos em que você não pode estudar sentado. Toque no horário para ajustar à sua rotina.</p>
+    return seg+audCard()+`<p class="sub">Inglês extra nos momentos em que você não pode estudar sentado. Toque no horário para ajustar à sua rotina.</p>
     ${list.map((m,i)=>`<div class="card mom${i===ni?" now":""}"><input type="time" value="${m.h}" data-time="${m.id}" aria-label="Horário: ${m.n}"><div><span class="n">${m.n}${i===ni?" · agora":""}</span><span class="w">${esc(m.w(wk))}</span><span class="s">${m.s}</span><button type="button" class="tog" data-a="dm" data-v="${m.id}" aria-pressed="${!!dm[m.id]}">${dm[m.id]?"Feito hoje":"Marcar como feito"}</button></div></div>`).join("")}
     <div class="card"><b>Regra do celular</b><p class="note" style="font-size:15px">Celular, computador e Netflix em inglês. Siga contas em inglês de futebol, vôlei e tecnologia; marque "não tenho interesse" no que vier em português.</p></div>`}
   const Lst=allBar().filter(x=>(fTy==="Todos"||x.ty===fTy)&&x.du>=DUR[fDu][1]&&x.du<=DUR[fDu][2]);
@@ -941,10 +966,19 @@ function vExtras(){
   <div class="acts">${x.u?`<a class="lnk" href="${esc(x.u)}" target="_blank" rel="noopener">Abrir</a>`:""}<button type="button" class="tog" style="margin:0" data-a="seen" data-v="${esc(x.id)}" aria-pressed="${!!S.seen[x.id]}">${S.seen[x.id]?"Consumido":"Marcar consumido"}</button>${x.own?`<button type="button" class="tog" style="margin:0" data-a="del" data-v="${esc(x.id)}">Remover</button>`:""}</div></div><div class="du">${x.du}<small>min</small></div></div>`).join("")||'<div class="card">Nada com esse filtro.</div>'}
   <section class="sec" style="margin-top:18px"><h2>Adicionar ao meu barril</h2><form class="add" id="addf"><input id="a-t" required maxlength="80" placeholder="Título (ex.: Cobra Kai T1E3)" aria-label="Título"><select id="a-ty" aria-label="Tipo"><option>Vídeo</option><option>Podcast</option><option>Série</option><option>Texto</option></select><input id="a-du" type="number" inputmode="numeric" min="1" max="300" required placeholder="Duração em minutos" aria-label="Duração"><input id="a-u" type="url" inputmode="url" placeholder="Link (opcional)" aria-label="Link"><button class="big" type="submit">Adicionar</button></form></section>`;
 }
+function modeSec(){const on=S.mode==="i",m0=parse(S.iStart||TK()),f=d=>d.toLocaleDateString("pt-BR",{day:"numeric",month:"short"});
+  return `<section class="sec"><h2>Modo de estudo</h2><p class="sub">Troque quando quiser. Seus cartões e dias feitos não se perdem.</p>
+  <div class="seg"><button type="button" data-a="mode" data-v="normal" aria-pressed="${!on}">Normal</button><button type="button" data-a="mode" data-v="i" aria-pressed="${on}">Intensivo (até março)</button></div>
+  <div class="card"><b>${on?"Intensivo: meta B1 até março":"Normal: B2 em 12 a 18 meses"}</b><p class="note" style="font-size:15px;margin-top:4px">${on?"4 horas por dia: os mesmos 180 min no app + 60 min de modo áudio nos tempos mortos. Cada tema da Fase 1 cabe em 3 dias em vez de 7. São dois temas por semana, com o dobro de chunks por dia, e o 7º dia revisa os dois.":"Um tema por semana: 180 min no app + tempos mortos. Ritmo confortável para chegar ao B2 com fala natural."}</p></div>
+  ${on?`<div class="card ph"><span class="num">1</span><div><b>Semanas 1–6 · ${f(m0)} a ${f(addD(m0,41))}</b><span>Fase 1 em dobro: os 12 temas, dois por semana. Em cada ciclo de 7 dias, os dias 1 a 3 são do primeiro tema, os dias 4 a 6 do segundo e o dia 7 revisa os dois. Meta: A2.</span></div></div>
+  <div class="card ph"><span class="num">2</span><div><b>Semanas 7–16 · ${f(addD(m0,42))} a ${f(addD(m0,111))}</b><span>Fase 2 (A2 → B1): contar experiências, dar opiniões, entrevista de emprego, explicar sistemas, telefone e e-mail. Peça ao Claude o conteúdo quando chegar lá.</span></div></div>
+  <div class="card"><b>O que acelera de verdade</b><p class="note" style="font-size:15px;margin-top:4px">Não pular nenhum dia. Modo áudio em todo tempo morto. Roleplay com a IA por voz todo dia. A partir de janeiro, 2 conversas por semana com um tutor. Inglês no trabalho: commits, PRs e documentação.</p></div>
+  <div class="card rows"><div><span>A2</span><b>${f(addD(m0,41))}</b></div><div><span>B1 (meta)</span><b>${f(addD(m0,111))}</b></div></div>
+  <p class="note">Com 4 h por dia, o B1 em março é possível com disciplina total. O mais provável é chegar entre o A2 avançado e o B1 inicial. O B2 completo vem depois, voltando ao modo normal.</p>`:""}</section>`}
 function vPlano(){
   const days=Object.keys(S.days).filter(complete).length,cards=Object.keys(S.cards).length,h=Math.round(Object.keys(S.days).reduce((a,k)=>a+mins(k),0)/60);
   const ex=blocks(0,0);
-  return `<section class="sec"><div class="card"><b style="font-size:19px">Seu objetivo</b><p style="margin:6px 0 0">Sair do A1 e chegar ao B2 para se comunicar, ler e entender inglês no trabalho de TI e em viagens.</p></div>
+  return modeSec()+`<section class="sec"><div class="card"><b style="font-size:19px">Seu objetivo</b><p style="margin:6px 0 0">Sair do A1 e chegar ao B2 para se comunicar, ler e entender inglês no trabalho de TI e em viagens.</p></div>
   <div class="rows card"><div><span>Dias completos</span><b>${days}</b></div><div><span>Horas estudadas no app</span><b>${h} h</b></div><div><span>Cartões nos flashcards</span><b>${cards}</b></div><div><span>Melhor sequência</span><b>${S.best} dias</b></div></div></section>
   <section class="sec"><h2>Como o método funciona</h2><p class="sub">Quatro ideias simples. O app faz cada uma por você.</p>
   ${[["Ouvir muito o que você quase entende","Vídeos, séries e podcasts do seu nível. É assim que o cérebro absorve o idioma, como criança aprendendo a falar."],["Aprender blocos, não palavras soltas","Você aprende chunks como \"I'm working on\" ou \"how do I get to\". Blocos prontos resolvem a dificuldade de juntar palavras."],["Revisar na hora certa","Os flashcards voltam pouco antes de você esquecer. Errou? Volta amanhã. Acertou fácil? Só daqui a alguns dias."],["Falar desde cedo, imitando","Shadowing e roleplay: primeiro você imita, depois fala sozinho, depois conversa com a IA."]].map((x,i)=>`<div class="card ph"><span class="num">${i+1}</span><div><b>${x[0]}</b><span>${x[1]}</span></div></div>`).join("")}</section>
@@ -980,9 +1014,13 @@ document.addEventListener("click",e=>{
   const el=T.closest("[data-a]");if(!el)return;const a=el.dataset.a,v=el.dataset.v,s=G?(ST[G.i]||(ST[G.i]={})):{};
   switch(a){
   case "start":openDay(TK());return;
+  case "aud":audioDay();return;
+  case "audstop":try{speechSynthesis.cancel()}catch(e){}toast("Áudio parado.");return;
+  case "mode":{S.mode=v==="i"?"i":"normal";if(S.mode==="i"&&!S.iStart)S.iStart=TK();const r=S.days[TK()];if(r&&!Object.values(r.b).some(Boolean)){r.w=null;r.m=null}save();render();toast(S.mode==="i"?"Modo intensivo ativado.":"Modo normal ativado.");return}
   case "blk":openDay(TK(),+v);return;
   case "sayall":say(JSON.parse(el.dataset.list));return;
-  case "gxp":s.pick=v;if(v===L[G.wi].gx[s.i][1])s.ok++;redrawW();return;
+  case "gxp":{const bw=G.bs[G.i].wi;s.pick=v;if(v===L[bw!=null?bw:G.wi].gx[s.i][1])s.ok++;redrawW();return}
+  case "gxp_old":redrawW();return;
   case "gxn":s.i++;s.pick=null;redrawW();return;
   case "gxre":s.i=0;s.ok=0;s.pick=null;redrawW();return;
   case "cshow":s.show=true;redrawW();return;
